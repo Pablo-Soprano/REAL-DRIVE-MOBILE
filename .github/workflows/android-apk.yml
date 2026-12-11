@@ -17,18 +17,18 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      # 1. Download project
+      # 1. Checkout
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 2. Install Java
+      # 2. Java
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Setup Android SDK
+      # 3. Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -36,7 +36,7 @@ jobs:
           accept-android-sdk-licenses: true
           packages: platform-tools
 
-      # 4. Install Android requirements
+      # 4. Android packages
       - name: Install Android packages
         run: |
           yes | sdkmanager --licenses
@@ -48,8 +48,8 @@ jobs:
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
 
-      # 5. Install Godot
-      - name: Install Godot 4.4.1
+      # 5. Godot 4.4.1
+      - name: Install Godot
         run: |
           wget -q \
             https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip \
@@ -63,7 +63,7 @@ jobs:
 
           godot --version
 
-      # 6. Install Android export templates
+      # 6. Godot Android export templates
       - name: Install Godot Export Templates
         run: |
           DEST="$HOME/.local/share/godot/export_templates/4.4.1.stable"
@@ -86,17 +86,16 @@ jobs:
           fi
 
           SOURCE="$(dirname "$TEMPLATE_FILE")"
-
           cp -a "$SOURCE/." "$DEST/"
 
           test -f "$DEST/android_source.zip"
           test -f "$DEST/android_debug.apk"
           test -f "$DEST/android_release.apk"
 
-          echo "Android export templates installed successfully"
+          echo "Export templates installed"
 
-      # 7. Configure Android signing
-      - name: Configure Android
+      # 7. Android signing
+      - name: Configure Android Signing
         run: |
           keytool -genkeypair -v \
             -keystore "$HOME/debug.keystore" \
@@ -122,7 +121,7 @@ jobs:
           EOF
 
       # 8. Download car model
-      - name: Download car model
+      - name: Download Car Model
         run: |
           mkdir -p assets/cars
 
@@ -133,7 +132,7 @@ jobs:
           test -s assets/cars/realistic_modern_sedan.glb
 
       # 9. Validate project
-      - name: Validate project
+      - name: Validate Project
         run: |
           test -f project.godot
           test -f export_presets.cfg
@@ -145,14 +144,25 @@ jobs:
           test -f scripts/weather_system.gd
           test -f scripts/traffic_ai.gd
 
-          echo "All required project files found"
+          echo "All project files found"
 
       # 10. Import project
-      - name: Import Godot project
+      - name: Import Godot Project
         run: |
           godot --headless --editor --path . --import
 
-      # 11. Export APK
+      # 11. Install Android Gradle Build Template
+      - name: Install Android Build Template
+        run: |
+          godot --headless \
+            --path . \
+            --install-android-build-template
+
+          test -f android/build/build.gradle
+
+          echo "Android Gradle Build Template installed"
+
+      # 12. Export APK
       - name: Export Android APK
         run: |
           mkdir -p build
@@ -164,9 +174,9 @@ jobs:
 
           test -s build/REAL-DRIVE-MOBILE.apk
 
-          echo "APK successfully exported"
+          echo "APK successfully created"
 
-      # 12. Upload APK
+      # 13. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
