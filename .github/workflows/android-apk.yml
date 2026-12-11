@@ -27,32 +27,34 @@ jobs:
 
       - name: Install Android SDK parts
         run: |
+          set -x
           SDK=/usr/lib/android-sdk
+          export JAVA_HOME=$(dirname $(dirname $(readlink -f $(which java))))
           SDKM=$SDK/cmdline-tools/latest/bin/sdkmanager
           if [ ! -f "$SDKM" ]; then
-            echo "cmdline-tools missing, downloading..."
             mkdir -p $SDK/cmdline-tools
-            curl -L -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            curl -fL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
             unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
             rm -rf $SDK/cmdline-tools/latest
             mv /tmp/cmdtools/cmdline-tools $SDK/cmdline-tools/latest
           fi
           yes | $SDKM --sdk_root=$SDK --licenses > /dev/null || true
-          $SDKM --sdk_root=$SDK "platform-tools" "build-tools;35.0.1" "platforms;android-35" "cmdline-tools;latest"
+          $SDKM --sdk_root=$SDK --install "platform-tools" "build-tools;35.0.1" "platforms;android-35"
+          $SDKM --sdk_root=$SDK --list_installed
 
       - name: Check Android SDK
         run: |
           SDK=/usr/lib/android-sdk
-          echo "=== build-tools ==="; ls $SDK/build-tools || echo "NO build-tools"
-          echo "=== platforms ==="; ls $SDK/platforms || echo "NO platforms"
-          echo "=== cmdline-tools ==="; ls $SDK/cmdline-tools || echo "NO cmdline-tools"
-          echo "=== platform-tools ==="; ls $SDK/platform-tools || echo "NO platform-tools"
+          ls $SDK/build-tools
+          ls $SDK/platforms
+          ls $SDK/cmdline-tools
+          ls $SDK/platform-tools | head
+          test -d $SDK/build-tools/35.0.1
           java -version 2>&1
 
       - name: Editor settings
         run: |
           JAVA_HOME_DIR=$(dirname $(dirname $(readlink -f $(which java))))
-          echo "JAVA: $JAVA_HOME_DIR"
           mkdir -p ~/.config/godot
           rm -f ~/.config/godot/editor_settings-4.4.tres
           cat > ~/.config/godot/editor_settings-4.4.tres << EOF
@@ -73,8 +75,7 @@ jobs:
         run: |
           mkdir -p build
           godot -v --headless --import > import.log 2>&1 || true
-          godot -v --headless --export-debug "Android" build/game.apk > export.log 2>&1 || true
-          grep -v "is not exposed" export.log | tail -40
+          godot -v --headless --export-debug "Android" build/game.apk 2>&1 | grep -v "is not exposed" | tail -40
           test -f build/game.apk
 
       - uses: actions/upload-artifact@v4
