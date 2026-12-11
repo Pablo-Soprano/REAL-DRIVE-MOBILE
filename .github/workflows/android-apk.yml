@@ -12,20 +12,23 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build REAL DRIVE MOBILE
     runs-on: ubuntu-22.04
     timeout-minutes: 60
 
     steps:
+      # 1. Download project
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 2. Install Java
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Setup Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -33,9 +36,11 @@ jobs:
           accept-android-sdk-licenses: true
           packages: platform-tools
 
-      - name: Install Android requirements
+      # 4. Install Android requirements
+      - name: Install Android packages
         run: |
           yes | sdkmanager --licenses
+
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
@@ -43,55 +48,125 @@ jobs:
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
 
+      # 5. Install Godot
       - name: Install Godot 4.4.1
         run: |
           wget -q \
             https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip \
             -O godot.zip
+
           unzip -q godot.zip -d godot-bin
+
           sudo install -m 755 \
             godot-bin/Godot_v4.4.1-stable_linux.x86_64 \
             /usr/local/bin/godot
+
           godot --version
 
+      # 6. Install Android export templates
       - name: Install Godot Export Templates
         run: |
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          DEST="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          TEMP="$RUNNER_TEMP/godot-templates"
+
+          mkdir -p "$DEST" "$TEMP"
+
           wget -q \
             https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz \
             -O templates.tpz
-          unzip -oq templates.tpz \
-            -d "$HOME/.local/share/godot/export_templates/4.4.1.stable"
 
+          unzip -oq templates.tpz -d "$TEMP"
+
+          TEMPLATE_FILE="$(find "$TEMP" -type f -name android_source.zip -print -quit)"
+
+          if [ -z "$TEMPLATE_FILE" ]; then
+            echo "ERROR: Android templates not found"
+            find "$TEMP" -type f
+            exit 1
+          fi
+
+          SOURCE="$(dirname "$TEMPLATE_FILE")"
+
+          cp -a "$SOURCE/." "$DEST/"
+
+          test -f "$DEST/android_source.zip"
+          test -f "$DEST/android_debug.apk"
+          test -f "$DEST/android_release.apk"
+
+          echo "Android export templates installed successfully"
+
+      # 7. Configure Android signing
+      - name: Configure Android
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$HOME/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          mkdir -p "$HOME/.config/godot"
+
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      # 8. Download car model
       - name: Download car model
         run: |
           mkdir -p assets/cars
+
           wget -q --show-progress \
             https://cdn.mint.gg/owned-artifacts/a60a5a2cef62fb81063937cdadca51d8dce06bd6f2336c466f22bbfd9282a922 \
             -O assets/cars/realistic_modern_sedan.glb
+
           test -s assets/cars/realistic_modern_sedan.glb
 
+      # 9. Validate project
       - name: Validate project
         run: |
           test -f project.godot
           test -f export_presets.cfg
           test -f scenes/Main.tscn
           test -f scripts/main.gd
-          echo "Project files found"
+          test -f scripts/car_controller.gd
+          test -f scripts/hud.gd
+          test -f scripts/garage.gd
+          test -f scripts/weather_system.gd
+          test -f scripts/traffic_ai.gd
 
-      - name: Import project
+          echo "All required project files found"
+
+      # 10. Import project
+      - name: Import Godot project
         run: |
           godot --headless --editor --path . --import
 
+      # 11. Export APK
       - name: Export Android APK
         run: |
           mkdir -p build
+
           godot --headless \
             --path . \
             --export-debug "Android" \
             build/REAL-DRIVE-MOBILE.apk
+
           test -s build/REAL-DRIVE-MOBILE.apk
 
+          echo "APK successfully exported"
+
+      # 12. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
