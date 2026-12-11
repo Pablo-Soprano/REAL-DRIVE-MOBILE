@@ -25,11 +25,34 @@ jobs:
           fi
           ls -la /root/debug.keystore
 
+      - name: Install Android SDK parts
+        run: |
+          SDK=/usr/lib/android-sdk
+          SDKM=$SDK/cmdline-tools/latest/bin/sdkmanager
+          if [ ! -f "$SDKM" ]; then
+            echo "cmdline-tools missing, downloading..."
+            mkdir -p $SDK/cmdline-tools
+            curl -L -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
+            rm -rf $SDK/cmdline-tools/latest
+            mv /tmp/cmdtools/cmdline-tools $SDK/cmdline-tools/latest
+          fi
+          yes | $SDKM --sdk_root=$SDK --licenses > /dev/null || true
+          $SDKM --sdk_root=$SDK "platform-tools" "build-tools;35.0.1" "platforms;android-35" "cmdline-tools;latest"
+
+      - name: Check Android SDK
+        run: |
+          SDK=/usr/lib/android-sdk
+          echo "=== build-tools ==="; ls $SDK/build-tools || echo "NO build-tools"
+          echo "=== platforms ==="; ls $SDK/platforms || echo "NO platforms"
+          echo "=== cmdline-tools ==="; ls $SDK/cmdline-tools || echo "NO cmdline-tools"
+          echo "=== platform-tools ==="; ls $SDK/platform-tools || echo "NO platform-tools"
+          java -version 2>&1
+
       - name: Editor settings
         run: |
           JAVA_HOME_DIR=$(dirname $(dirname $(readlink -f $(which java))))
           echo "JAVA: $JAVA_HOME_DIR"
-          ls /usr/lib/android-sdk
           mkdir -p ~/.config/godot
           rm -f ~/.config/godot/editor_settings-4.4.tres
           cat > ~/.config/godot/editor_settings-4.4.tres << EOF
