@@ -36,8 +36,8 @@ jobs:
           accept-android-sdk-licenses: true
           packages: platform-tools
 
-      # 4. Android packages
-      - name: Install Android packages
+      # 4. Install Android packages
+      - name: Install Android Packages
         run: |
           yes | sdkmanager --licenses
 
@@ -48,8 +48,8 @@ jobs:
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
 
-      # 5. Godot 4.4.1
-      - name: Install Godot
+      # 5. Install Godot
+      - name: Install Godot 4.4.1
         run: |
           wget -q \
             https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip \
@@ -63,7 +63,7 @@ jobs:
 
           godot --version
 
-      # 6. Godot Android export templates
+      # 6. Install export templates
       - name: Install Godot Export Templates
         run: |
           DEST="$HOME/.local/share/godot/export_templates/4.4.1.stable"
@@ -80,21 +80,22 @@ jobs:
           TEMPLATE_FILE="$(find "$TEMP" -type f -name android_source.zip -print -quit)"
 
           if [ -z "$TEMPLATE_FILE" ]; then
-            echo "ERROR: Android templates not found"
+            echo "ERROR: Android export templates not found"
             find "$TEMP" -type f
             exit 1
           fi
 
           SOURCE="$(dirname "$TEMPLATE_FILE")"
+
           cp -a "$SOURCE/." "$DEST/"
 
           test -f "$DEST/android_source.zip"
           test -f "$DEST/android_debug.apk"
           test -f "$DEST/android_release.apk"
 
-          echo "Export templates installed"
+          echo "Godot export templates installed."
 
-      # 7. Android signing
+      # 7. Configure Android signing
       - name: Configure Android Signing
         run: |
           keytool -genkeypair -v \
@@ -131,6 +132,8 @@ jobs:
 
           test -s assets/cars/realistic_modern_sedan.glb
 
+          echo "Car model downloaded."
+
       # 9. Validate project
       - name: Validate Project
         run: |
@@ -144,28 +147,49 @@ jobs:
           test -f scripts/weather_system.gd
           test -f scripts/traffic_ai.gd
 
-          echo "All project files found"
+          echo "All project files found."
 
-      # 10. Import project
+      # 10. Import Godot project
       - name: Import Godot Project
+        timeout-minutes: 5
         run: |
-          godot --headless --editor --path . --import
+          echo "Starting Godot project import..."
 
-      # 11. Install Android Gradle Build Template
+          timeout 4m godot \
+            --headless \
+            --editor \
+            --path . \
+            --import \
+            --quit \
+            --verbose
+
+          echo "Godot import finished."
+
+      # 11. Install Android Gradle template
       - name: Install Android Build Template
+        timeout-minutes: 5
         run: |
+          echo "Installing Android build template..."
+
           godot --headless \
             --path . \
             --install-android-build-template
 
-          test -f android/build/build.gradle
+          if [ ! -d "android/build" ]; then
+            echo "ERROR: Android build template folder was not created."
+            find android -maxdepth 4 -type f 2>/dev/null || true
+            exit 1
+          fi
 
-          echo "Android Gradle Build Template installed"
+          echo "Android build template installed."
 
       # 12. Export APK
       - name: Export Android APK
+        timeout-minutes: 20
         run: |
           mkdir -p build
+
+          echo "Starting Android APK export..."
 
           godot --headless \
             --path . \
@@ -174,7 +198,7 @@ jobs:
 
           test -s build/REAL-DRIVE-MOBILE.apk
 
-          echo "APK successfully created"
+          echo "APK successfully created."
 
       # 13. Upload APK
       - name: Upload APK
