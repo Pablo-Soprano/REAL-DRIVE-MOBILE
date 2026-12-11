@@ -63,7 +63,7 @@ jobs:
 
           godot --version
 
-      # 6. Install export templates
+      # 6. Install Godot Export Templates
       - name: Install Godot Export Templates
         run: |
           DEST="$HOME/.local/share/godot/export_templates/4.4.1.stable"
@@ -95,7 +95,7 @@ jobs:
 
           echo "Godot export templates installed."
 
-      # 7. Configure Android signing
+      # 7. Configure Android Signing
       - name: Configure Android Signing
         run: |
           keytool -genkeypair -v \
@@ -121,7 +121,7 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      # 8. Download car model
+      # 8. Download Car Model
       - name: Download Car Model
         run: |
           mkdir -p assets/cars
@@ -134,7 +134,7 @@ jobs:
 
           echo "Car model downloaded."
 
-      # 9. Validate project
+      # 9. Validate Project
       - name: Validate Project
         run: |
           test -f project.godot
@@ -149,7 +149,7 @@ jobs:
 
           echo "All project files found."
 
-      # 10. Import Godot project
+      # 10. Import Godot Project
       - name: Import Godot Project
         timeout-minutes: 5
         run: |
@@ -165,25 +165,7 @@ jobs:
 
           echo "Godot import finished."
 
-      # 11. Install Android Gradle template
-      - name: Install Android Build Template
-        timeout-minutes: 5
-        run: |
-          echo "Installing Android build template..."
-
-          godot --headless \
-            --path . \
-            --install-android-build-template
-
-          if [ ! -d "android/build" ]; then
-            echo "ERROR: Android build template folder was not created."
-            find android -maxdepth 4 -type f 2>/dev/null || true
-            exit 1
-          fi
-
-          echo "Android build template installed."
-
-      # 12. Export APK
+      # 11. Export Android APK
       - name: Export Android APK
         timeout-minutes: 20
         run: |
@@ -200,7 +182,7 @@ jobs:
 
           echo "APK successfully created."
 
-      # 13. Upload APK
+      # 12. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
