@@ -27,7 +27,6 @@ jobs:
 
       - name: Install Android SDK parts
         run: |
-          set -x
           SDK=/usr/lib/android-sdk
           export JAVA_HOME=$(dirname $(dirname $(readlink -f $(which java))))
           SDKM=$SDK/cmdline-tools/latest/bin/sdkmanager
@@ -40,7 +39,6 @@ jobs:
           fi
           yes | $SDKM --sdk_root=$SDK --licenses > /dev/null || true
           $SDKM --sdk_root=$SDK --install "platform-tools" "build-tools;35.0.1" "platforms;android-35"
-          $SDKM --sdk_root=$SDK --list_installed
 
       - name: Editor settings
         run: |
@@ -59,23 +57,19 @@ jobs:
           export/android/force_system_user = false
           export/android/shutdown_adb_on_exit = true
           EOF
-          cat ~/.config/godot/editor_settings-4.4.tres
 
       - name: Import and export
         run: |
           mkdir -p build
-          SDK=/usr/lib/android-sdk
-          echo "=== WORKFLOW V3 ==="
-          echo "=== HOME: $HOME ==="
-          echo "=== templates ==="; ls -la ~/.local/share/godot/export_templates/*/ | head -20
-          echo "=== build-tools ==="; ls $SDK/build-tools || echo "NO build-tools"
-          echo "=== platforms ==="; ls $SDK/platforms || echo "NO platforms"
-          echo "=== cmdline-tools ==="; ls $SDK/cmdline-tools || echo "NO cmdline-tools"
-          echo "=== adb ==="; ls $SDK/platform-tools/adb || echo "NO adb"
-          echo "=== keystore ==="; ls -la /root/debug.keystore
-          echo "=== project ==="; ls project.godot export_presets.cfg
+          echo "=== WORKFLOW V4 ==="
+          echo "=== template dirs ==="; ls ~/.local/share/godot/export_templates/
+          echo "=== template version ==="; cat ~/.local/share/godot/export_templates/*/version.txt
+          echo "=== java ==="; java -version 2>&1
+          echo "=== preset sdk lines ==="; grep -E "min_sdk|target_sdk|name=" export_presets.cfg
           godot -v --headless --import > import.log 2>&1 || true
-          godot -v --headless --export-debug "Android" build/game.apk 2>&1 | grep -v "is not exposed" | tail -30
+          godot -v --headless --export-debug "Android" build/game.apk > export.log 2>&1 || true
+          echo "=== EXPORT RESULT ==="
+          grep -v "is not exposed" export.log | grep -iE "error|warning|build tools|template|keystore|java|sdk|export" | head -30
           test -f build/game.apk
 
       - uses: actions/upload-artifact@v4
