@@ -1,52 +1,186 @@
-name: Build project after push
+
+name: REAL DRIVE MOBILE APK
 
 on:
-  issue_comment:
-    types: [ created, edited ]
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    if: ${{ !github.event.issue.pull_request && github.event.issue.number == 1 }}
-    runs-on: ubuntu-latest
+    name: Build Android APK
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@v3
+      - name: Checkout project
+        uses: actions/checkout@v4
 
-      - name: set up JDK 11
-        uses: actions/setup-java@v3
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
-          java-version: '11'
-          distribution: 'temurin'
-          cache: gradle
+          distribution: temurin
+          java-version: '17'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Build with Gradle
-        run: ./gradlew build
-
-      - name: Build debug APK
-        run: bash ./gradlew assembleDebug --stacktrace
-
-      - name: Check files
-        run: ls -al app/build/outputs/apk/debug
-
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN }}
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
         with:
-          tag_name: ${{ github.run_number }}
-          release_name: ${{ github.event.repository.name }} v${{ github.run_number }}
+          cmdline-tools-version: 12266719
+          accept-android-sdk-licenses: true
 
-      - name: Upload Release APK
-        id: upload_release_asset
-        uses: actions/upload-release-asset@v1.0.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN }}
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;23.2.8568313" \
+            "cmake;3.10.2.4988404"
+
+          yes | sdkmanager --licenses || true
+
+      - name: Setup Godot 4.4.1
+        uses: chickensoft-games/setup-godot@v2
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: app/build/outputs/apk/debug/app-debug.apk
-          asset_name: ${{ github.event.repository.name }}.apk
-          asset_content_type: application/vnd.android.package-archive
+          version: 4.4.1
+          use-dotnet: false
+
+      - name: Verify Godot
+        run: |
+          godot --version
+          test -f project.godot
+          test -f export_presets.cfg
+
+      - name: Install Godot Android Export Templates
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          TEMP="$RUNNER_TEMP/godot-templates"
+          DEST="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+
+          mkdir -p "$TEMP" "$DEST"
+
+          wget -q \
+            https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz \
+            -O "$TEMP/templates.tpz"
+
+          unzip -q "$TEMP/templates.tpz" -d "$TEMP/unpacked"
+
+          TEMPLATE_DIR="$(find "$TEMP/unpacked" \
+            -type f -name android_debug.apk \
+            -printf '%h\n' | head -n 1)"
+
+          if [ -z "$TEMPLATE_DIR" ]; then
+            echo "ERROR: Android debug template not found"
+            find "$TEMP/unpacked" -type f
+            exit 1
+          fi
+
+          cp -a "$TEMPLATE_DIR/." "$DEST/"
+
+          test -s "$DEST/android_debug.apk"
+          test -s "$DEST/android_release.apk"
+
+          echo "Android export templates installed."
+
+      - name: Configure Android Export
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          # Use prebuilt Android templates, not Gradle.
+          sed -i \
+            's/^gradle_build\/use_gradle_build=.*/gradle_build\/use_gradle_build=false/' \
+            export_presets.cfg
+
+          # Min/Target SDK overrides require Gradle.
+          sed -i \
+            '/^gradle_build\/min_sdk=/d; /^gradle_build\/target_sdk=/d' \
+            export_presets.cfg
+
+          mkdir -p "$HOME/.config/godot"
+
+          keytool -genkeypair -v \
+            -keystore "$HOME/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Validate project files
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          test -f project.godot
+          test -f scenes/Main.tscn
+          test -f scripts/main.gd
+          test -f scripts/car_controller.gd
+          test -f scripts/hud.gd
+          test -f scripts/garage.gd
+          test -f scripts/weather_system.gd
+          test -f scripts/traffic_ai.gd
+
+          grep -q 'name="Android"' export_presets.cfg
+          grep -q 'gradle_build/use_gradle_build=false' export_presets.cfg
+
+      - name: Import Godot project
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          godot --headless \
+            --editor \
+            --path . \
+            --import \
+            --quit
+
+      - name: Build Android APK
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          mkdir -p build
+
+          godot --headless \
+            --path . \
+            --export-debug \
+            "Android" \
+            build/REAL-DRIVE-MOBILE.apk
+
+          test -s build/REAL-DRIVE-MOBILE.apk
+
+          unzip -t build/REAL-DRIVE-MOBILE.apk
+
+          echo "APK BUILD SUCCESSFUL"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: REAL-DRIVE-MOBILE-APK
+          path: build/REAL-DRIVE-MOBILE.apk
+          if-no-files-found: error
+          retention-days: 14
