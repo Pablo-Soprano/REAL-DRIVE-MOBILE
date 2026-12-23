@@ -15,7 +15,7 @@ jobs:
   build:
     name: Build Android APK
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     env:
       GODOT_VERSION: 4.4.1
@@ -24,64 +24,60 @@ jobs:
       ANDROID_NDK: 23.2.8568313
 
     steps:
+      # 1. Download project
       - name: Checkout project
         uses: actions/checkout@v4
 
+      # 2. Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # Install and configure Android SDK manually
+      # 3. Install Android SDK in user directory
       - name: Prepare Android SDK
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
 
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_ROOT="$HOME/android-sdk"
+          TEMP="$RUNNER_TEMP/android-tools"
 
-          mkdir -p "$SDK_ROOT"
+          mkdir -p "$SDK_ROOT/cmdline-tools/latest"
+          mkdir -p "$TEMP"
 
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" \
-            -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          echo "Downloading Android command line tools..."
 
-          if [ -z "$SDKMANAGER" ]; then
-            mkdir -p "$RUNNER_TEMP/android-tools"
+          wget -q \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+            -O "$TEMP/android-tools.zip"
 
-            wget -q \
-              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
-              -O "$RUNNER_TEMP/android-tools.zip"
+          unzip -q "$TEMP/android-tools.zip" -d "$TEMP"
 
-            mkdir -p "$SDK_ROOT/cmdline-tools/latest"
+          cp -a "$TEMP/cmdline-tools/." \
+            "$SDK_ROOT/cmdline-tools/latest/"
 
-            unzip -q "$RUNNER_TEMP/android-tools.zip" \
-              -d "$RUNNER_TEMP/android-tools"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 
-            cp -a "$RUNNER_TEMP/android-tools/cmdline-tools/." \
-              "$SDK_ROOT/cmdline-tools/latest/"
-
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          fi
+          test -f "$SDKMANAGER"
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-          echo "SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "Accepting Android licenses..."
 
-          chmod +x "$SDKMANAGER"
-
-          echo "Accepting Android SDK licenses..."
-
-          yes | "$SDKMANAGER" \
+          set +o pipefail
+          yes | bash "$SDKMANAGER" \
             --sdk_root="$SDK_ROOT" \
             --licenses || true
+          set -o pipefail
 
-          echo "Installing Android SDK packages..."
+          echo "Installing Android packages..."
 
-          "$SDKMANAGER" \
+          bash "$SDKMANAGER" \
             --sdk_root="$SDK_ROOT" \
             --install \
             "platform-tools" \
@@ -90,22 +86,24 @@ jobs:
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
 
-          yes | "$SDKMANAGER" \
+          set +o pipefail
+          yes | bash "$SDKMANAGER" \
             --sdk_root="$SDK_ROOT" \
             --licenses || true
+          set -o pipefail
 
-          echo "Android SDK installation complete."
+          echo "Android SDK installation completed."
 
-      # Install Godot 4.4.1
+      # 4. Install Godot
       - name: Install Godot 4.4.1
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
 
           mkdir -p "$RUNNER_TEMP/godot"
 
           wget -q \
-            "https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip" \
+            https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip \
             -O "$RUNNER_TEMP/godot.zip"
 
           unzip -q "$RUNNER_TEMP/godot.zip" \
@@ -117,16 +115,17 @@ jobs:
 
           godot --version
 
-      # Install Godot Android Export Templates
+      # 5. Install Godot Android export templates
       - name: Install Godot Export Templates
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
 
           DEST="$HOME/.local/share/godot/export_templates/4.4.1.stable"
           TEMP="$RUNNER_TEMP/godot-templates"
 
-          mkdir -p "$DEST" "$TEMP"
+          mkdir -p "$DEST"
+          mkdir -p "$TEMP"
 
           wget -q \
             https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz \
@@ -140,7 +139,8 @@ jobs:
             -printf '%h\n' | head -n 1)"
 
           if [ -z "$TEMPLATE_DIR" ]; then
-            echo "Android export templates not found."
+            echo "ERROR: Android templates not found."
+            find "$TEMP/unpacked" -type f
             exit 1
           fi
 
@@ -149,13 +149,15 @@ jobs:
           test -s "$DEST/android_debug.apk"
           test -s "$DEST/android_release.apk"
 
-          echo "Godot templates installed."
+          echo "Godot Android templates installed."
 
-      # Configure Godot Android export
+      # 6. Configure Android export
       - name: Configure Android Export
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
+
+          test -f export_presets.cfg
 
           if grep -q '^gradle_build/use_gradle_build=' export_presets.cfg; then
             sed -i \
@@ -190,11 +192,13 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      # Validate project
+          echo "Android export configured."
+
+      # 7. Validate project
       - name: Validate Project
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
 
           test -f project.godot
           test -f export_presets.cfg
@@ -209,13 +213,13 @@ jobs:
 
           grep -q 'name="Android"' export_presets.cfg
 
-          echo "Project files verified."
+          echo "All project files found."
 
-      # Import project
+      # 8. Import Godot project
       - name: Import Godot Project
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
 
           godot \
             --headless \
@@ -224,13 +228,17 @@ jobs:
             --import \
             --quit
 
-      # Build APK
+          echo "Project import completed."
+
+      # 9. Build APK
       - name: Build Android APK
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
 
           mkdir -p build
+
+          echo "Building REAL DRIVE MOBILE APK..."
 
           godot \
             --headless \
@@ -243,9 +251,9 @@ jobs:
 
           unzip -t build/REAL-DRIVE-MOBILE.apk
 
-          echo "APK BUILD SUCCESSFUL"
+          echo "APK BUILD SUCCESSFUL."
 
-      # Upload APK
+      # 10. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
